@@ -5,6 +5,7 @@ import {
   calculateSettlementBalances,
   getKnownGroupShares,
   getPayerAnalytics,
+  getSettlementTransactions,
   splitAmountByPercentages,
   validateParticipants,
 } from './groupUtils';
@@ -108,5 +109,34 @@ describe('group expense calculations', () => {
       settledPaise: 350,
       outstandingPaise: 650,
     });
+  });
+
+  it('lists signed transactions that reconcile to a person’s net balance', () => {
+    const people = [{ id: 'me' }, { id: 'alex' }];
+    const expenses = [
+      {
+        id: 'lunch',
+        title: 'Lunch',
+        date: '2026-01-01',
+        amountPaise: 1000,
+        membersPresent: 2,
+        paidByPersonId: 'me',
+        participantShares: [{ personId: 'me', amountPaise: 500 }, { personId: 'alex', amountPaise: 500 }],
+      },
+      {
+        id: 'coffee',
+        title: 'Coffee',
+        date: '2026-01-02',
+        amountPaise: 400,
+        membersPresent: 2,
+        paidByPersonId: 'alex',
+        participantShares: [{ personId: 'me', amountPaise: 200 }, { personId: 'alex', amountPaise: 200 }],
+      },
+    ];
+    const transactions = getSettlementTransactions(expenses, people, 'alex', 'me');
+    expect(transactions.map((transaction) => transaction.amountPaise)).toEqual([-200, 500]);
+    expect(transactions.reduce((sum, transaction) => sum + transaction.amountPaise, 0)).toBe(
+      calculateSettlementBalances(expenses, people, 'me')[0].amountPaise,
+    );
   });
 });

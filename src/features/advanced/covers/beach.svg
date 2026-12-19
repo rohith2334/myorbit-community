@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 120" preserveAspectRatio="xMaxYMax meet">
+<defs>
+<linearGradient id="fade1">
+<stop stop-color="#fff2e2"/>
+<stop offset=".4" stop-color="#fff2e2" stop-opacity="0"/>
+</linearGradient>
+</defs>
+<circle cx="92" cy="49" r="27" fill="#ffae60"/>
+<path fill="#ffc99b" d="M0 73L25 68L43 58L69 69L94 65L166 80V120H0Z"/>
+<path fill="#71d1cf" d="M0 72H220V120H0Z"/>
+<path fill="#4db6c1" d="M0 86L106 80L57 86L121 90L0 108Z"/>
+<path stroke="#fff5c8" stroke-width="2" stroke-linecap="round" d="M62 75H112M74 80H95M91 85H103M22 91H57M43 95H73"/>
+<path fill="#fff4ce" d="M220 78Q141 82 127 93T0 116V120H220Z"/>
+<path fill="#ffcf91" d="M220 81Q148 85 135 97T0 120H220Z"/>
+<path fill="none" stroke="#935b34" stroke-width="5" d="M167 96Q173 55 136 28M190 95Q182 67 199 44"/>
+<g fill="#117b71">
+<path d="M139 32Q115 19 97 41Q116 34 139 32Q111 33 116 63Q123 44 139 32Q132 50 149 62Q147 44 139 32Q166 42 171 51Q168 29 139 32Q159 18 172 22Q149 11 139 32Q135 5 108 12Q129 18 139 32Z"/>
+<path d="M197 46Q170 26 162 46Q175 40 197 46Q174 46 172 67Q182 52 197 46Q191 66 205 75Q204 56 197 46Q212 45 224 58V44L205 43Q209 30 221 23Q197 23 197 46"/>
+<path d="M220 86Q200 68 194 91Q176 71 171 95Q157 85 142 100L220 99Z"/>
+</g>
+<path fill="none" stroke="#925c54" stroke-width="1.8" stroke-linecap="round" d="M29 30q5-2 8 3q2-5 7-5M50 21q4-2 7 2q2-5 6-4"/>
+<rect width="220" height="120" fill="url(#fade1)"/>
+</svg>

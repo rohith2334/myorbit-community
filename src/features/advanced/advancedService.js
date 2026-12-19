@@ -7,6 +7,7 @@ import {
 import { addDays, parseISO } from 'date-fns';
 import { db } from '../../lib/firebase';
 import { addRecurrenceInterval, BACKUP_COLLECTIONS, listDueOccurrences } from './financeUtils';
+import { accountChange, cardChange, goalChange, validateReservations, validateWalletEdit } from './wallet';
 
 function assertDb() {
   if (!db) throw new Error('Firestore is not configured.');
@@ -31,11 +32,6 @@ export async function transferBetweenAccounts(uid, { fromAccountId, toAccountId,
     const destination = destinationSnapshot.data();
     if (source.status !== 'active' || destination.status !== 'active') throw new Error('Transfers require active accounts.');
     if ((source.currency || 'INR') !== (destination.currency || 'INR')) throw new Error('Transfers require accounts with the same currency.');
-    if (source.preventOverdraft && source.balanceReliable &&
-      (!source.balanceAsOf || date >= source.balanceAsOf) &&
-      Number(source.currentBalancePaise) < amountPaise) {
-      throw new Error('This transfer exceeds the available account balance.');
-    }
     transaction.set(transferRef, {
       fromAccountId,
       toAccountId,
@@ -63,10 +59,10 @@ export async function transferBetweenAccounts(uid, { fromAccountId, toAccountId,
       createdAt: serverTimestamp(),
     });
     if (source.balanceReliable && (!source.balanceAsOf || date >= source.balanceAsOf)) {
-      transaction.update(sourceRef, { currentBalancePaise: Number(source.currentBalancePaise) - amountPaise, updatedAt: serverTimestamp() });
+      transaction.update(sourceRef, { currentBalancePaise: accountChange(source, -amountPaise), updatedAt: serverTimestamp() });
     }
     if (destination.balanceReliable && (!destination.balanceAsOf || date >= destination.balanceAsOf)) {
-      transaction.update(destinationRef, { currentBalancePaise: Number(destination.currentBalancePaise) + amountPaise, updatedAt: serverTimestamp() });
+      transaction.update(destinationRef, { currentBalancePaise: accountChange(destination, amountPaise), updatedAt: serverTimestamp() });
     }
   });
   return transferRef.id;
@@ -101,26 +97,41 @@ export async function generateDueOccurrences(uid, templates, existingOccurrences
   return created;
 }
 
-export async function recordGoalContribution(uid, goal, amountPaise, date, kind = 'contribution') {
+export async function updateWalletRecord(uid, collectionName, original, changes) {
   assertDb();
-  if (!Number.isInteger(amountPaise) || amountPaise <= 0) throw new Error('Enter a positive amount.');
-  if (!['contribution', 'withdrawal'].includes(kind)) throw new Error('Choose a valid goal activity.');
-  const goalRef = doc(db, 'users', uid, 'savingsGoals', goal.id);
+  const reference = doc(db, 'users', uid, collectionName, original.id);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(reference);
+    if (!snapshot.exists()) throw new Error('This record no longer exists.');
+    const current = snapshot.data();
+    for (const field of ['currentBalancePaise', 'outstandingPaise']) {
+      if (field in changes && current[field] !== original[field]) {
+        throw new Error('The balance changed. Reopen this form to see the latest amount.');
+      }
+    }
+    validateWalletEdit(collectionName, current, changes);
+    transaction.update(reference, { ...changes, updatedAt: serverTimestamp() });
+  });
+}
+
+export async function recordGoalContribution(uid, goalId, accountId, amountPaise, date, kind) {
+  assertDb();
+  const goalRef = doc(db, 'users', uid, 'savingsGoals', goalId);
+  const accountRef = accountId ? doc(db, 'users', uid, 'accounts', accountId) : null;
   const contributionRef = doc(collection(db, 'users', uid, 'goalContributions'));
   await runTransaction(db, async (transaction) => {
-    const snapshot = await transaction.get(goalRef);
-    if (!snapshot.exists()) throw new Error('This savings goal no longer exists.');
-    const current = Number(snapshot.data().savedPaise) || 0;
-    const delta = kind === 'withdrawal' ? -amountPaise : amountPaise;
-    if (current + delta < 0) throw new Error('Withdrawal exceeds the saved goal balance.');
-    transaction.update(goalRef, { savedPaise: current + delta, updatedAt: serverTimestamp() });
-    transaction.set(contributionRef, {
-      goalId: goal.id,
-      amountPaise,
-      kind,
-      date,
-      createdAt: serverTimestamp(),
-    });
+    const [goal, source] = await Promise.all([
+      transaction.get(goalRef),
+      accountRef && transaction.get(accountRef),
+    ]);
+    if (!goal.exists()) throw new Error('This goal no longer exists.');
+    if (accountRef && !source.exists()) throw new Error('This debit account no longer exists.');
+    const account = source && { ...source.data(), id: accountId };
+    const { savedPaise, allocations, reservedPaise } = goalChange(goal.data(), account, amountPaise, kind);
+    const updatedAt = serverTimestamp();
+    transaction.update(goalRef, { savedPaise, allocations, updatedAt });
+    if (accountRef) transaction.update(accountRef, { reservedPaise, updatedAt });
+    transaction.set(contributionRef, { goalId, accountId: accountId || '', amountPaise, kind, date, createdAt: updatedAt });
   });
   return contributionRef.id;
 }
@@ -146,11 +157,6 @@ export async function recordCreditCardPayment(uid, card, account, amountPaise, d
     if ((cardSnapshot.data().currency || 'INR') !== (accountData.currency || 'INR')) {
       throw new Error('Card payment account currency must match the credit card.');
     }
-    if (accountData.preventOverdraft && accountData.balanceReliable &&
-      (!accountData.balanceAsOf || date >= accountData.balanceAsOf) &&
-      Number(accountData.currentBalancePaise) < amountPaise) {
-      throw new Error('This payment exceeds the available account balance.');
-    }
     transaction.set(paymentRef, {
       cardId: card.id,
       accountId: account.id,
@@ -168,7 +174,7 @@ export async function recordCreditCardPayment(uid, card, account, amountPaise, d
     });
     transaction.update(cardRef, { outstandingPaise: currentOutstanding - amountPaise, updatedAt: serverTimestamp() });
     if (accountData.balanceReliable && (!accountData.balanceAsOf || date >= accountData.balanceAsOf)) {
-      transaction.update(accountRef, { currentBalancePaise: Number(accountData.currentBalancePaise) - amountPaise, updatedAt: serverTimestamp() });
+      transaction.update(accountRef, { currentBalancePaise: accountChange(accountData, -amountPaise), updatedAt: serverTimestamp() });
     }
   });
 }
@@ -204,11 +210,6 @@ export async function recordSubscriptionRenewal(uid, subscription) {
     if (card && account && (card.currency || 'INR') !== (account.currency || 'INR')) {
       throw new Error('The renewal card and account currencies must match.');
     }
-    if (account?.preventOverdraft && account.balanceReliable &&
-      (!account.balanceAsOf || current.renewalDate >= account.balanceAsOf) &&
-      Number(account.currentBalancePaise) < Number(current.amountPaise)) {
-      throw new Error('This renewal exceeds the reliable available account balance.');
-    }
     transaction.set(expenseRef, {
       title: current.name,
       amountPaise: current.amountPaise,
@@ -230,13 +231,13 @@ export async function recordSubscriptionRenewal(uid, subscription) {
     });
     if (account?.balanceReliable && (!account.balanceAsOf || current.renewalDate >= account.balanceAsOf)) {
       transaction.update(accountRef, {
-        currentBalancePaise: Number(account.currentBalancePaise) - Number(current.amountPaise),
+        currentBalancePaise: accountChange(account, -current.amountPaise),
         updatedAt: serverTimestamp(),
       });
     }
     if (card) {
       transaction.update(cardRef, {
-        outstandingPaise: (Number(card.outstandingPaise) || 0) + Number(current.amountPaise),
+        outstandingPaise: cardChange(card, current.amountPaise),
         updatedAt: serverTimestamp(),
       });
     }
@@ -268,8 +269,9 @@ export async function markRecurringOccurrencePaid(uid, occurrenceId, template, e
     if (!occurrenceSnapshot.exists()) throw new Error('This scheduled occurrence no longer exists.');
     if (occurrenceSnapshot.data().status === 'paid') return;
     if (!templateSnapshot.exists()) throw new Error('The recurring template no longer exists.');
-    const accountId = templateSnapshot.data().accountId || '';
-    const creditCardId = templateSnapshot.data().creditCardId || '';
+    const currentTemplate = templateSnapshot.data();
+    const accountId = currentTemplate.accountId || '';
+    const creditCardId = currentTemplate.creditCardId || '';
     const accountRef = accountId ? doc(db, 'users', uid, 'accounts', accountId) : null;
     const cardRef = creditCardId ? doc(db, 'users', uid, 'creditCards', creditCardId) : null;
     const accountSnapshot = accountRef ? await transaction.get(accountRef) : null;
@@ -284,17 +286,13 @@ export async function markRecurringOccurrencePaid(uid, occurrenceId, template, e
     if (card && (card.currency || 'INR') !== 'INR') throw new Error('Recurring INR expenses can only use INR credit cards.');
     if (card && account && (card.currency || 'INR') !== (account.currency || 'INR')) throw new Error('The recurring payment card and account currencies must match.');
     const occurrenceDate = occurrenceSnapshot.data().date;
-    if (account?.preventOverdraft && account.balanceReliable &&
-      (!account.balanceAsOf || occurrenceDate >= account.balanceAsOf) &&
-      Number(account.currentBalancePaise) < Number(template.amountPaise)) {
-      throw new Error('This recurring expense exceeds the reliable available account balance.');
-    }
     transaction.set(expenseRef, {
       ...expenseValues,
-      title: template.title,
-      amountPaise: template.amountPaise,
-      categoryId: template.categoryId,
-      paymentMethod: template.paymentMethod,
+      title: currentTemplate.title,
+      amountPaise: currentTemplate.amountPaise,
+      unidentifiedSharePaise: currentTemplate.amountPaise,
+      categoryId: currentTemplate.categoryId,
+      paymentMethod: currentTemplate.paymentMethod,
       accountId,
       creditCardId,
       date: occurrenceDate,
@@ -307,22 +305,21 @@ export async function markRecurringOccurrencePaid(uid, occurrenceId, template, e
     transaction.update(occurrenceRef, { status: 'paid', expenseId: expenseRef.id, updatedAt: serverTimestamp() });
     if (account?.balanceReliable && (!account.balanceAsOf || occurrenceDate >= account.balanceAsOf)) {
       transaction.update(accountRef, {
-        currentBalancePaise: Number(account.currentBalancePaise) - Number(template.amountPaise),
+        currentBalancePaise: accountChange(account, -currentTemplate.amountPaise),
         updatedAt: serverTimestamp(),
       });
     }
     if (card) {
       transaction.update(cardRef, {
-        outstandingPaise: (Number(card.outstandingPaise) || 0) + Number(templateSnapshot.data().amountPaise),
+        outstandingPaise: cardChange(card, currentTemplate.amountPaise),
         updatedAt: serverTimestamp(),
       });
     }
-    const templateData = templateSnapshot.data();
-    const anchorDay = templateData.scheduleDay || Number((templateData.nextDueDate || templateData.startDate).slice(-2));
-    const nextPaidDate = addRecurrenceInterval(occurrenceDate, templateData.frequency, anchorDay);
-    const nextDueDate = templateData.nextDueDate > nextPaidDate ? templateData.nextDueDate : nextPaidDate;
+    const anchorDay = currentTemplate.scheduleDay || Number((currentTemplate.nextDueDate || currentTemplate.startDate).slice(-2));
+    const nextPaidDate = addRecurrenceInterval(occurrenceDate, currentTemplate.frequency, anchorDay);
+    const nextDueDate = currentTemplate.nextDueDate > nextPaidDate ? currentTemplate.nextDueDate : nextPaidDate;
     transaction.update(templateRef, {
-      lastPaidDate: templateData.lastPaidDate > occurrenceDate ? templateData.lastPaidDate : occurrenceDate,
+      lastPaidDate: currentTemplate.lastPaidDate > occurrenceDate ? currentTemplate.lastPaidDate : occurrenceDate,
       nextDueDate,
       updatedAt: serverTimestamp(),
     });
@@ -331,13 +328,36 @@ export async function markRecurringOccurrencePaid(uid, occurrenceId, template, e
 
 export async function importBackupRecords(uid, collections) {
   assertDb();
-  const entries = BACKUP_COLLECTIONS.flatMap((name) =>
-    (collections[name] || []).map((record) => ({ name, record })),
-  );
+  // The two sides of a reservation must be restored together, even if an
+  // import is interrupted or a document was added since the preview.
+  const linked = [];
+  const entries = [];
+  for (const name of BACKUP_COLLECTIONS) {
+    for (const record of collections[name] || []) {
+      const hasReservation = (name === 'accounts' && record.reservedPaise > 0) ||
+        (name === 'savingsGoals' && Object.keys(record.allocations || {}).length > 0);
+      (hasReservation ? linked : entries).push({ name, record });
+    }
+  }
   const importedAccountIds = new Set((collections.accounts || []).map((record) => record.id));
   const importedCardIds = new Set((collections.creditCards || []).map((record) => record.id));
   let importedCount = 0;
   try {
+    if (linked.length) {
+      validateReservations(new Map((collections.accounts || []).map((item) => [item.id, item])), collections.savingsGoals || []);
+      await runTransaction(db, async (transaction) => {
+        const references = linked.map(({ name, record }) => doc(db, 'users', uid, name, record.id));
+        const snapshots = await Promise.all(references.map((reference) => transaction.get(reference)));
+        if (snapshots.some((snapshot) => snapshot.exists())) {
+          throw new Error('A goal or account conflict appeared. Preview the backup again.');
+        }
+        references.forEach((reference, i) => {
+          const { record } = linked[i];
+          transaction.set(reference, { ...record, importedAt: serverTimestamp(), updatedAt: record.updatedAt || serverTimestamp() });
+        });
+      });
+      importedCount += linked.length;
+    }
     for (let offset = 0; offset < entries.length; offset += 100) {
       const chunk = entries.slice(offset, offset + 100);
       importedCount += await runTransaction(db, async (transaction) => {
@@ -406,13 +426,13 @@ export async function importBackupRecords(uid, collections) {
         });
         accountDeltas.forEach((delta, id) => {
           transaction.update(accountReferences[accountIds.indexOf(id)], {
-            currentBalancePaise: (Number(accounts.get(id).currentBalancePaise) || 0) + delta,
+            currentBalancePaise: accountChange(accounts.get(id), delta),
             updatedAt: serverTimestamp(),
           });
         });
         cardDeltas.forEach((delta, id) => {
           transaction.update(cardReferences[cardIds.indexOf(id)], {
-            outstandingPaise: Math.max(0, (Number(cards.get(id).outstandingPaise) || 0) + delta),
+            outstandingPaise: cardChange(cards.get(id), delta),
             updatedAt: serverTimestamp(),
           });
         });

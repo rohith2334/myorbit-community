@@ -31,8 +31,6 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
-  Copy,
-  Eye,
   Pencil,
   Plus,
   Search,
@@ -56,9 +54,10 @@ import {
   ProgressBar,
   Tabs,
 } from '../../components/ui';
-import { DEFAULT_EXPENSE_CATEGORIES } from './categories';
+import { mergeExpenseCategories } from './categories';
 import { BudgetForm } from './BudgetForm';
 import { CategoryForm } from './CategoryForm';
+import { CategoryManager } from './CategoryManager';
 import { TransactionForm } from './TransactionForm';
 import { calculateBudgetProgress, calculateBudgetProjection, calculatePercentageChange, calculateSavings, getFinancialPeriodSummary } from './financeUtils';
 import { getPayerAnalytics, isGroupExpense } from './groupUtils';
@@ -66,6 +65,7 @@ import { formatINR, paiseToRupees } from './money';
 import { getCalendarToday } from '../shared/dateUtils';
 import {
   ensureCurrentUserPerson,
+  deleteCategory,
   removeTransaction,
   saveBudget,
   saveCategory,
@@ -113,6 +113,7 @@ export function ExpensesPage() {
   const [transactionType, setTransactionType] = useState('expense');
   const [modalType, setModalType] = useState('');
   const [modalRecord, setModalRecord] = useState(null);
+  const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
   const [detailExpense, setDetailExpense] = useState(null);
   const [actionError, setActionError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -128,15 +129,13 @@ export function ExpensesPage() {
     ? requestedAction
     : modalType;
 
-  const categories = useMemo(() => {
-    const custom = categoriesState.records.map((category) => ({
-      ...category,
-      isCustom: true,
-    }));
-    return [...DEFAULT_EXPENSE_CATEGORIES, ...custom];
-  }, [categoriesState.records]);
+  const categories = useMemo(() => mergeExpenseCategories(categoriesState.records), [categoriesState.records]);
   const people = peopleState.records;
   const expenses = expensesState.records;
+  const categoryTransactionCounts = useMemo(() => expenses.reduce((counts, expense) => {
+    if (expense.categoryId) counts[expense.categoryId] = (counts[expense.categoryId] || 0) + 1;
+    return counts;
+  }, {}), [expenses]);
   const commonPeople = useMemo(() => {
     const useCounts = new Map();
     expenses.forEach((expense) => {
@@ -208,6 +207,7 @@ export function ExpensesPage() {
   }
 
   function closeModal() {
+    setManageCategoriesOpen(false);
     setModalType('');
     setModalRecord(null);
     if (requestedAction === 'budget') setTab('budgets');
@@ -254,12 +254,17 @@ export function ExpensesPage() {
     }
   }
 
-  async function handleSaveCategory(values) {
-    if (categories.some((category) => category.name.toLowerCase() === values.name.toLowerCase())) {
+  async function handleSaveCategory(values, categoryId) {
+    if (categories.some((category) => category.id !== categoryId && category.name.trim().toLowerCase() === values.name.trim().toLowerCase())) {
       throw new Error('A category with this name already exists.');
     }
-    await saveCategory(user.uid, values);
-    closeModal();
+    await saveCategory(user.uid, values, categoryId);
+    if (activeModalType === 'category') closeModal();
+    setActionError('');
+  }
+
+  async function handleDeleteCategory(category) {
+    await deleteCategory(user.uid, category.id);
   }
 
   async function handleAddPerson(name) {
@@ -308,13 +313,6 @@ export function ExpensesPage() {
     } finally {
       setDeleting(false);
     }
-  }
-
-  function duplicateExpense(expense) {
-    const copy = Object.fromEntries(
-      Object.entries(expense).filter(([key]) => !['id', 'createdAt', 'updatedAt'].includes(key)),
-    );
-    openModal('expense', { ...copy, title: `${expense.title} (copy)`, date: format(getCalendarToday(), 'yyyy-MM-dd') });
   }
 
   const allLoading = loading;
@@ -366,10 +364,9 @@ export function ExpensesPage() {
                 income={income}
                 month={month}
                 onCreateCategory={() => openModal('category')}
-                onCreateExpense={() => openModal('expense')}
+                onCreateExpense={(date) => openModal('expense', date ? { date } : null)}
                 onCreateIncome={() => openModal('income')}
                 onDelete={handleDelete}
-                onDuplicate={duplicateExpense}
                 onEdit={(type, record) => openModal(type, record)}
                 onViewDetails={setDetailExpense}
                 onMonthChange={setMonth}
@@ -419,7 +416,7 @@ export function ExpensesPage() {
           activeModalType === 'budget' ? (modalRecord ? 'Edit budget' : 'Create budget')
             : activeModalType === 'category' ? 'Add custom category'
               : activeModalType === 'income' ? (modalRecord ? 'Edit income' : 'Add income')
-                : modalRecord ? 'Edit expense' : 'Add expense'
+                : modalRecord?.id ? 'Edit expense' : 'Add expense'
         }
       >
         {(activeModalType === 'expense' || activeModalType === 'income') && (
@@ -431,6 +428,7 @@ export function ExpensesPage() {
             initialRecord={modalRecord || (searchParams.get('date') ? { date: searchParams.get('date') } : null)}
             commonPeople={commonPeople}
             onAddCategory={handleAddCategory}
+            onManageCategories={() => setManageCategoriesOpen(true)}
             onAddPerson={handleAddPerson}
             onCancel={closeModal}
             onSave={handleSaveTransaction}
@@ -453,7 +451,44 @@ export function ExpensesPage() {
           />
         )}
       </Modal>
-      <Modal onClose={() => setDetailExpense(null)} open={Boolean(detailExpense)} title={detailExpense?.title || 'Expense details'}>
+      <CategoryManager
+        categories={categories}
+        onClose={() => setManageCategoriesOpen(false)}
+        onDeleteCategory={handleDeleteCategory}
+        onSaveCategory={handleSaveCategory}
+        open={manageCategoriesOpen}
+        transactionCounts={categoryTransactionCounts}
+      />
+      <Modal
+        actions={detailExpense && (
+          <>
+            <button
+              className="button button--secondary"
+              onClick={() => {
+                const expense = detailExpense;
+                setDetailExpense(null);
+                openModal('expense', expense);
+              }}
+              type="button"
+            >
+              <Pencil size={14} /> Edit transaction
+            </button>
+            <button
+              className="button button--danger"
+              onClick={() => {
+                handleDelete('expenses', detailExpense);
+                setDetailExpense(null);
+              }}
+              type="button"
+            >
+              <Trash2 size={14} /> Delete
+            </button>
+          </>
+        )}
+        onClose={() => setDetailExpense(null)}
+        open={Boolean(detailExpense)}
+        title={detailExpense?.title || 'Expense details'}
+      >
         {detailExpense && <ExpenseDetailsContent categories={categories} expense={detailExpense} people={people} />}
       </Modal>
       <ConfirmDialog
@@ -542,7 +577,7 @@ function ExpenseOverview({
             <div className="chart-wrap chart-wrap--donut">
               <ResponsiveContainer height={220} width="100%">
                 <PieChart>
-                  <Pie data={byCategory} dataKey="amount" nameKey="name" cx="50%" cy="50%" innerRadius={55} outerRadius={82} paddingAngle={2}>
+                  <Pie data={byCategory} dataKey="amountPaise" nameKey="name" cx="50%" cy="50%" innerRadius={55} outerRadius={82} paddingAngle={2}>
                     {byCategory.map((category) => <Cell fill={category.color} key={category.id} />)}
                   </Pie>
                   <ChartTooltip formatter={(value) => formatINR(value)} />
@@ -554,7 +589,7 @@ function ExpenseOverview({
             {byCategory.slice(0, 5).map((category) => (
               <div className="legend-row" key={category.id}>
                 <span className="habit-color-dot" style={{ backgroundColor: category.color }} />
-                <span>{category.emoji ? `${category.emoji} ` : ''}{category.name}</span><strong>{formatINR(category.amount)}</strong>
+                <span>{category.emoji ? `${category.emoji} ` : ''}{category.name}</span><strong>{formatINR(category.amountPaise)}</strong>
               </div>
             ))}
           </div>
@@ -595,7 +630,6 @@ function TransactionsView({
   onCreateExpense,
   onCreateIncome,
   onDelete,
-  onDuplicate,
   onEdit,
   onViewDetails,
   onMonthChange,
@@ -657,9 +691,24 @@ function TransactionsView({
       .sort((a, b) => sort === 'amount-asc' ? a.amountPaise - b.amountPaise : sort === 'amount-desc' ? b.amountPaise - a.amountPaise : sort === 'date-asc' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date));
   }, [income, search, fromDate, toDate, sort, monthKey]);
 
+  const expenseGroups = useMemo(() => {
+    const groups = new Map();
+    filteredExpenses.forEach((expense) => {
+      if (!groups.has(expense.date)) groups.set(expense.date, []);
+      groups.get(expense.date).push(expense);
+    });
+    return [...groups.entries()].map(([date, records]) => ({
+      date,
+      records,
+      totalPaise: total(records),
+    }));
+  }, [filteredExpenses]);
   const rows = type === 'expense' ? filteredExpenses : filteredIncome;
-  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const pageCount = Math.max(1, Math.ceil(
+    (type === 'expense' ? expenseGroups.length : rows.length) / pageSize,
+  ));
   const visibleRows = rows.slice(page * pageSize, (page + 1) * pageSize);
+  const visibleExpenseGroups = expenseGroups.slice(page * pageSize, (page + 1) * pageSize);
   const canClearFilters = Boolean(
     search || fromDate || toDate || categoryId || subcategoryId || paymentMethod ||
     paidByPersonId || accountId || expenseKind || sort !== 'date-desc' ||
@@ -674,7 +723,7 @@ function TransactionsView({
           <MonthControl month={month} onChange={(nextMonth) => { onMonthChange(nextMonth); setPage(0); }} />
           <button className="button button--secondary" onClick={onCreateCategory} type="button">Add category</button>
           {type === 'expense'
-            ? <button className="button button--primary" onClick={onCreateExpense} type="button"><Plus size={15} /> Expense</button>
+            ? <button className="button button--primary" onClick={() => onCreateExpense()} type="button"><Plus size={15} /> Expense</button>
             : <button className="button button--primary" onClick={onCreateIncome} type="button"><Plus size={15} /> Income</button>}
         </div>
       </div>
@@ -775,7 +824,58 @@ function TransactionsView({
         )}
       </Card>
       <Card className="transaction-table-card">
-        {visibleRows.length ? (
+        {type === 'expense' && visibleExpenseGroups.length ? (
+          <>
+            <div className="transaction-period-summary" aria-label="Filtered totals">
+              <div><span>Income</span><strong className="amount-positive">{formatINR(total(filteredIncome))}</strong></div>
+              <div><span>Expenses</span><strong className="amount-negative">{formatINR(total(filteredExpenses))}</strong></div>
+              <div><span>Net</span><strong>{formatINR(total(filteredIncome) - total(filteredExpenses))}</strong></div>
+            </div>
+            <div className="transaction-days">
+              {visibleExpenseGroups.map(({ date, records, totalPaise }) => {
+                const dateValue = new Date(`${date}T12:00:00`);
+                return (
+                  <section className="transaction-day" key={date}>
+                    <button
+                      aria-label={`Add transaction on ${format(dateValue, 'EEEE, MMMM d, yyyy')}`}
+                      className="transaction-day__header"
+                      onClick={() => onCreateExpense(date)}
+                      type="button"
+                    >
+                      <span className="transaction-day__date"><strong>{format(dateValue, 'dd')}</strong><small>{format(dateValue, 'EEE')}</small></span>
+                      <span className="transaction-day__full-date">{format(dateValue, 'EEEE, MMMM d')}</span>
+                      <strong className="amount-negative">{formatINR(totalPaise)}</strong>
+                      <span className="transaction-day__add"><Plus size={16} /> Add</span>
+                    </button>
+                    <div className="transaction-day__entries">
+                      {records.map((record) => {
+                        const category = categories.find((item) => item.id === record.categoryId);
+                        return (
+                          <div className="transaction-day__entry" key={record.id}>
+                            <span className="transaction-day__category">
+                              {category?.emoji && <span aria-hidden="true">{category.emoji}</span>}
+                              {category?.name || 'Other'}
+                            </span>
+                            <button
+                              aria-label={`View ${record.title} transaction details`}
+                              className="transaction-day__transaction"
+                              onClick={() => onViewDetails(record)}
+                              type="button"
+                            >
+                              <strong>{record.title}</strong>
+                              <small>{record.merchant || record.paymentMethod || 'Expense'}</small>
+                            </button>
+                            <span className="transaction-day__amount amount-negative">{formatINR(record.amountPaise)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          </>
+        ) : type === 'income' && visibleRows.length ? (
           <div className="table-scroll">
             <table className="transaction-table">
               <thead>
@@ -807,10 +907,8 @@ function TransactionsView({
                     <td className={type === 'income' ? 'amount-positive' : 'amount-negative'}>{formatINR(record.amountPaise)}</td>
                     <td>
                       <div className="row-actions">
-                        {type === 'expense' && <IconButton label={`View details for ${record.title}`} onClick={() => onViewDetails(record)}><Eye size={14} /></IconButton>}
                         <IconButton label={`Edit ${record.title}`} onClick={() => onEdit(type, record)}><Pencil size={14} /></IconButton>
-                        {type === 'expense' && <IconButton label={`Duplicate ${record.title}`} onClick={() => onDuplicate(record)}><Copy size={14} /></IconButton>}
-                        <IconButton label={`Delete ${record.title}`} onClick={() => onDelete(type === 'income' ? 'income' : 'expenses', record)}><Trash2 size={14} /></IconButton>
+                        <IconButton label={`Delete ${record.title}`} onClick={() => onDelete('income', record)}><Trash2 size={14} /></IconButton>
                       </div>
                     </td>
                   </tr>
@@ -821,7 +919,7 @@ function TransactionsView({
         ) : (
           <EmptyState
             action={type === 'expense'
-              ? <button className="button button--primary" onClick={onCreateExpense} type="button"><Plus size={14} /> Add expense</button>
+              ? <button className="button button--primary" onClick={() => onCreateExpense()} type="button"><Plus size={14} /> Add expense</button>
               : <button className="button button--primary" onClick={onCreateIncome} type="button"><Plus size={14} /> Add income</button>}
             description="Try adjusting the filters or add a new record."
             icon={ArrowDownUp}
@@ -829,9 +927,13 @@ function TransactionsView({
           />
         )}
       </Card>
-      {rows.length > pageSize && (
+      {(type === 'expense' ? expenseGroups.length : rows.length) > pageSize && (
         <div className="pagination">
-          <span>{page * pageSize + 1}–{Math.min((page + 1) * pageSize, rows.length)} of {rows.length}</span>
+          <span>
+            {type === 'expense'
+              ? `Dates ${page * pageSize + 1}–${Math.min((page + 1) * pageSize, expenseGroups.length)} of ${expenseGroups.length}`
+              : `${page * pageSize + 1}–${Math.min((page + 1) * pageSize, rows.length)} of ${rows.length}`}
+          </span>
           <button className="button button--secondary" disabled={page === 0} onClick={() => setPage((value) => value - 1)} type="button">Previous</button>
           <button className="button button--secondary" disabled={page + 1 >= pageCount} onClick={() => setPage((value) => value + 1)} type="button">Next</button>
         </div>
@@ -1243,16 +1345,17 @@ function getDailySpend(expenses, month) {
 function getExpenseCategories(expenses, categories) {
   const amounts = groupBy(expenses, (expense) => expense.categoryId || 'other');
   return Object.entries(amounts)
-    .map(([id, amount]) => {
+    .map(([id, amountPaise]) => {
       const category = categories.find((item) => item.id === id);
       return {
         id,
         name: category?.name || 'Other',
         color: category?.color || '#B9C1D0',
-        amount: paiseToRupees(amount),
+        amountPaise,
+        amount: paiseToRupees(amountPaise),
       };
     })
-    .sort((a, b) => b.amount - a.amount);
+    .sort((a, b) => b.amountPaise - a.amountPaise);
 }
 
 function groupBy(records, keySelector) {

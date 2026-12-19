@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCheck, WalletCards } from 'lucide-react';
 import { Card, ErrorState, PageHeader, ProgressBar } from '../../components/ui';
+import { CategoryManager } from '../expenses/CategoryManager';
 import { useAuth } from '../../hooks/useAuth';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
-import { DEFAULT_EXPENSE_CATEGORIES } from '../expenses/categories';
+import { mergeExpenseCategories } from '../expenses/categories';
+import { TodayWallet } from './TodayWallet';
 import { TodayExpenseForm } from './TodayExpenseForm';
-import { ensureCurrentUserPerson, saveExpense, saveCategory, savePerson } from '../expenses/expensesService';
+import { deleteCategory, ensureCurrentUserPerson, saveExpense, saveCategory, savePerson } from '../expenses/expensesService';
 import { setCompletion } from '../habits/habitsService';
 import { isHabitScheduled } from '../habits/habitUtils';
 import { getCalendarDateKey, getCalendarToday } from '../shared/dateUtils';
@@ -29,6 +31,7 @@ export function TodayPage() {
   const [savingCompletion, setSavingCompletion] = useState({});
   const [actionError, setActionError] = useState('');
   const [expenseSaved, setExpenseSaved] = useState('');
+  const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
   const ensuredUserId = useRef('');
 
   const habits = useMemo(
@@ -66,10 +69,11 @@ export function TodayPage() {
       })
       .slice(0, 5);
   }, [expensesState.records, peopleState.records]);
-  const categories = useMemo(() => [
-    ...DEFAULT_EXPENSE_CATEGORIES,
-    ...categoriesState.records.map((category) => ({ ...category, isCustom: true })),
-  ], [categoriesState.records]);
+  const categories = useMemo(() => mergeExpenseCategories(categoriesState.records), [categoriesState.records]);
+  const categoryTransactionCounts = useMemo(() => expensesState.records.reduce((counts, expense) => {
+    if (expense.categoryId) counts[expense.categoryId] = (counts[expense.categoryId] || 0) + 1;
+    return counts;
+  }, {}), [expensesState.records]);
   const habitsLoading = habitsState.loading || completionsState.loading;
   const expenseFormLoading = [
     peopleState,
@@ -126,36 +130,69 @@ export function TodayPage() {
     }
   }
 
+  async function persistExpenseCategory(values, categoryId) {
+    if (categories.some((category) =>
+      category.id !== categoryId && category.name.trim().toLowerCase() === values.name.trim().toLowerCase(),
+    )) {
+      throw new Error('A category with this name already exists.');
+    }
+    const id = await saveCategory(user.uid, values, categoryId);
+    categoriesState.setRecords((current) => {
+      const saved = { ...values, id };
+      return current.some((category) => category.id === id)
+        ? current.map((category) => category.id === id ? saved : category)
+        : [...current, saved];
+    });
+    return id;
+  }
+
+  async function removeExpenseCategory(category) {
+    await deleteCategory(user.uid, category.id);
+    categoriesState.setRecords((current) => {
+      if (category.isCustom) return current.filter((savedCategory) => savedCategory.id !== category.id);
+      if (current.some((savedCategory) => savedCategory.id === category.id)) {
+        return current.map((savedCategory) => savedCategory.id === category.id
+          ? { ...savedCategory, isArchived: true }
+          : savedCategory);
+      }
+      return [...current, { id: category.id, isArchived: true }];
+    });
+  }
+
   async function addExpenseCategory(name, emoji = '') {
-    const id = await saveCategory(user.uid, {
+    const id = await persistExpenseCategory({
       name,
       emoji,
       color: '#A8D5F2',
       subcategories: [],
       isCustom: true,
     });
-    categoriesState.setRecords((current) => [
-      ...current,
-      { id, name, emoji, color: '#A8D5F2', subcategories: [], isCustom: true },
-    ]);
     return id;
   }
 
   async function addExpensePerson(name) {
+    const cleanName = name.trim();
+    const normalizedName = cleanName.toLocaleLowerCase();
+    const existingPerson = peopleState.records.find((person) =>
+      person.name.trim().toLocaleLowerCase() === normalizedName,
+    );
+    if (existingPerson) return existingPerson.id;
     const id = await savePerson(user.uid, null, {
-      name,
+      name: cleanName,
       nickname: '',
       phone: '',
       email: '',
       color: '#A8D5F2',
       status: 'active',
     });
-    peopleState.setRecords((current) => [...current, {
-      id,
-      name,
-      color: '#A8D5F2',
-      status: 'active',
-    }]);
+    peopleState.setRecords((current) => current.some((person) => person.id === id)
+      ? current
+      : [...current, {
+        id,
+        name: cleanName,
+        color: '#A8D5F2',
+        status: 'active',
+      }]);
     return id;
   }
 
@@ -172,6 +209,7 @@ export function TodayPage() {
       />
       {actionError && <p className="inline-error" role="alert">{actionError}</p>}
       {loadError && <ErrorState message={loadError} />}
+      <TodayWallet accounts={accountsState} cards={creditCardsState} />
       <div className="today-layout">
         <Card className="today-card today-expense">
           <div className="today-section-heading">
@@ -193,6 +231,7 @@ export function TodayPage() {
               commonPeople={commonPeople}
               initialDate={todayKey}
               onAddCategory={addExpenseCategory}
+              onManageCategories={() => setManageCategoriesOpen(true)}
               onAddPerson={addExpensePerson}
               onSave={submitExpense}
             />
@@ -251,6 +290,14 @@ export function TodayPage() {
           )}
         </Card>
       </div>
+      <CategoryManager
+        categories={categories}
+        onClose={() => setManageCategoriesOpen(false)}
+        onDeleteCategory={removeExpenseCategory}
+        onSaveCategory={persistExpenseCategory}
+        open={manageCategoriesOpen}
+        transactionCounts={categoryTransactionCounts}
+      />
     </>
   );
 }

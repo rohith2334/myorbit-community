@@ -426,6 +426,15 @@ a {
   color: var(--text);
 }
 
+.icon-button--danger {
+  color: #dc465b;
+}
+
+.icon-button--danger:hover {
+  border-color: #dc465b;
+  color: #dc465b;
+}
+
 .month-selector {
   display: inline-flex;
   height: 36px;
@@ -2545,10 +2554,11 @@ a {
 }
 
 .today-habit-table tbody th {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-weight: 600;
+}
+
+.today-habit-table .habit-color-dot {
+  margin-right: 8px;
 }
 
 .today-habit-check {
@@ -2567,7 +2577,8 @@ a {
   grid-template-areas:
     "error error error error error error"
     "amount amount amount note note note"
-    "category category payment payment tags tags"
+    "category category category tags tags tags"
+    "payment payment payment payment payment payment"
     "description description description sharing sharing sharing"
     "privacy privacy privacy privacy submit submit";
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -2579,7 +2590,8 @@ a {
   grid-template-areas:
     "error error error error error error"
     "amount amount note note date date"
-    "category category payment payment tags tags"
+    "category category category tags tags tags"
+    "payment payment payment payment payment payment"
     "description description description sharing sharing sharing"
     "privacy privacy privacy cancel submit submit";
 }
@@ -3019,8 +3031,8 @@ a {
     grid-template-areas:
       "error error"
       "amount note"
-      "category payment"
-      "tags tags"
+      "category tags"
+      "payment payment"
       "description description"
       "sharing sharing"
       "privacy submit";
@@ -3032,8 +3044,8 @@ a {
       "error error"
       "amount note"
       "date date"
-      "category payment"
-      "tags tags"
+      "category tags"
+      "payment payment"
       "description description"
       "sharing sharing"
       "privacy privacy"
@@ -3048,8 +3060,8 @@ a {
       "amount"
       "note"
       "category"
-      "payment"
       "tags"
+      "payment"
       "description"
       "sharing"
       "privacy"
@@ -3064,8 +3076,8 @@ a {
       "date"
       "note"
       "category"
-      "payment"
       "tags"
+      "payment"
       "description"
       "sharing"
       "privacy"
@@ -3325,6 +3337,75 @@ a {
   padding: 16px;
 }
 
+.settlement-debt-layout {
+  margin-top: 14px;
+}
+
+.settlement-debtor-list,
+.settlement-debt-detail {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.settlement-debtor-amount {
+  color: var(--success);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.settlement-debt-header,
+.settlement-transaction-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settlement-debt-header h3,
+.settlement-transaction-heading h4 {
+  margin: 0;
+}
+
+.settlement-debt-header h3 {
+  font-size: 15px;
+}
+
+.settlement-debt-header p {
+  margin: 4px 0 0;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.settlement-debt-header > strong {
+  color: var(--success);
+  font-size: 20px;
+  white-space: nowrap;
+}
+
+.settlement-transaction-heading {
+  margin: 20px 0 4px;
+}
+
+.settlement-transaction-heading h4 {
+  font-size: 12px;
+}
+
+.settlement-transaction-heading .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settlement-credit {
+  color: var(--success);
+}
+
+.settlement-debit {
+  color: var(--danger);
+}
+
 .person-row {
   display: flex;
   width: 100%;
@@ -3511,8 +3592,8 @@ a {
   grid-template-areas:
     "error error error error error error error error error error error error"
     "amount amount amount title title title title title title date date date"
-    "category category category category subcategory subcategory subcategory subcategory payment payment payment payment"
-    "account account account account card card card card payer payer payer payer"
+    "category category category category subcategory subcategory subcategory subcategory payer payer payer payer"
+    "payment payment payment payment payment payment payment payment payment payment payment payment"
     "add-person add-person add-person add-person add-person add-person add-person add-person add-person add-person add-person add-person"
     "participants participants participants participants participants participants participants participants participants participants participants participants"
     "members members members members members members split split split split split split"
@@ -3530,7 +3611,6 @@ a {
 
 .transaction-form--expense > .transaction-form__amount-date,
 .transaction-form--expense > .transaction-form__categories,
-.transaction-form--expense > .transaction-form__payment,
 .transaction-form--expense > .transaction-form__split-options {
   display: contents;
 }
@@ -3561,14 +3641,6 @@ a {
 
 .transaction-form__field--payment {
   grid-area: payment;
-}
-
-.transaction-form__field--account {
-  grid-area: account;
-}
-
-.transaction-form__field--card {
-  grid-area: card;
 }
 
 .transaction-form__field--payer {
@@ -3631,9 +3703,8 @@ a {
       "amount title"
       "date date"
       "category subcategory"
-      "payment payer"
-      "account card"
-      "add-person add-person"
+      "payment payment"
+      "payer add-person"
       "participants participants"
       "members split"
       "shares shares"
@@ -3662,8 +3733,6 @@ a {
       "subcategory"
       "payment"
       "payer"
-      "account"
-      "card"
       "add-person"
       "participants"
       "members"
@@ -4112,10 +4181,9 @@ a {
   border-bottom: 0;
 }
 
-.today-habit-table tbody th {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.today-habit-table tbody th,
+.today-habit-table tbody td {
+  overflow-wrap: anywhere;
 }
 
 .today-habit-check {
@@ -4323,6 +4391,7 @@ a {
 .dashboard-home {
   display: flex;
   width: 100%;
+  min-width: 0;
   max-width: 1400px;
   flex-direction: column;
   gap: 18px;
@@ -4466,6 +4535,7 @@ a {
 
 .dashboard-primary-grid {
   display: grid;
+  min-width: 0;
   grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
   align-items: stretch;
   gap: 14px;
@@ -4700,6 +4770,7 @@ a {
 
 .dashboard-finance-stack {
   display: grid;
+  min-width: 0;
   grid-template-rows: 1.1fr 0.9fr;
   gap: 14px;
 }
@@ -4847,6 +4918,7 @@ a {
 
 .dashboard-secondary-grid {
   display: grid;
+  min-width: 0;
   grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.6fr);
   gap: 14px;
 }
@@ -5103,7 +5175,7 @@ a {
   }
 
   .dashboard-finance-stack {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
     gap: 10px;
   }
@@ -5114,13 +5186,12 @@ a {
   }
 
   .dashboard-spending-card {
-    padding: 14px;
+    padding: 16px;
   }
 
   .dashboard-finance-heading {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 5px;
+    align-items: center;
+    gap: 8px;
   }
 
   .dashboard-comparison {
@@ -5134,15 +5205,22 @@ a {
   }
 
   .dashboard-finance-caption {
-    max-width: 130px;
-    font-size: 11px;
+    max-width: 100%;
+    font-size: 12px;
   }
 
   .dashboard-sparkline {
-    right: 5px;
-    bottom: 5px;
-    width: 66%;
-    height: 40px;
+    position: relative;
+    right: auto;
+    bottom: auto;
+    display: block;
+    width: 100%;
+    height: 42px;
+    margin-top: 10px;
+  }
+
+  .dashboard-no-spend {
+    max-width: 100%;
   }
 
   .dashboard-budget-card {
@@ -5342,6 +5420,163 @@ a {
   padding: 0;
 }
 
+.transaction-period-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.transaction-period-summary > div {
+  display: grid;
+  gap: 4px;
+  padding: 14px 18px;
+  text-align: center;
+}
+
+.transaction-period-summary > div + div {
+  border-left: 1px solid var(--border);
+}
+
+.transaction-period-summary span {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.transaction-period-summary strong {
+  font-size: 15px;
+}
+
+.transaction-days {
+  display: grid;
+}
+
+.transaction-day + .transaction-day {
+  border-top: 8px solid var(--surface-muted);
+}
+
+.transaction-day__header {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(74px, 0.6fr) minmax(120px, 2fr) minmax(90px, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  padding: 12px 18px;
+  text-align: left;
+}
+
+.transaction-day__header:hover {
+  background: color-mix(in srgb, var(--color-brand) 5%, var(--surface));
+}
+
+.transaction-day__date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.transaction-day__date strong {
+  font-size: 21px;
+}
+
+.transaction-day__date small {
+  border-radius: 4px;
+  background: var(--surface-muted);
+  color: var(--text-faint);
+  font-size: 11px;
+  padding: 3px 6px;
+}
+
+.transaction-day__full-date {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.transaction-day__header > .amount-negative {
+  justify-self: end;
+}
+
+.transaction-day__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-brand);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.transaction-day__entries {
+  display: grid;
+}
+
+.transaction-day__entry {
+  display: grid;
+  min-height: 64px;
+  grid-template-columns: minmax(74px, 0.6fr) minmax(120px, 2fr) minmax(90px, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 10px 18px;
+}
+
+.transaction-day__entry + .transaction-day__entry {
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.transaction-day__category {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-faint);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.transaction-day__category > span {
+  flex: 0 0 auto;
+  font-size: 16px;
+}
+
+.transaction-day__transaction {
+  display: grid;
+  min-width: 0;
+  justify-self: start;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+
+.transaction-day__transaction:hover strong {
+  color: var(--color-brand);
+}
+
+.transaction-day__transaction strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.transaction-day__transaction small {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.transaction-day__amount {
+  justify-self: end;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -5469,6 +5704,53 @@ a {
   text-align: center;
 }
 
+.category-manager {
+  display: grid;
+  gap: 14px;
+}
+
+.category-manager > p {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.category-manager__list {
+  display: grid;
+  max-height: min(52dvh, 430px);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.category-manager__item {
+  display: flex;
+  min-height: 54px;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding: 7px 10px;
+}
+
+.category-manager__item:last-child {
+  border-bottom: 0;
+}
+
+.category-manager__icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+}
+
+.category-manager__name {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .today-new-category__emoji {
   min-width: 0;
   text-align: center;
@@ -5501,6 +5783,43 @@ a {
 }
 
 @media (max-width: 620px) {
+  .transaction-day__header {
+    grid-template-columns: auto 1fr auto;
+    gap: 9px;
+    padding: 11px 13px;
+  }
+
+  .transaction-day__full-date {
+    display: none;
+  }
+
+  .transaction-day__date strong {
+    font-size: 19px;
+  }
+
+  .transaction-day__entry {
+    grid-template-columns: minmax(74px, 0.8fr) minmax(0, 2fr) auto;
+    gap: 9px;
+    padding: 10px 13px;
+  }
+
+  .transaction-day__category {
+    font-size: 11px;
+  }
+
+  .transaction-day__transaction strong,
+  .transaction-day__amount {
+    font-size: 13px;
+  }
+
+  .transaction-period-summary > div {
+    padding: 12px 8px;
+  }
+
+  .transaction-period-summary strong {
+    font-size: 13px;
+  }
+
   .transaction-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;

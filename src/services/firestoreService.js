@@ -33,8 +33,10 @@ export function watchCollection(uid, collectionName, onData, onError, sortField 
   const collectionQuery = constraints.length ? query(baseCollection, ...constraints) : baseCollection;
   return onSnapshot(
     collectionQuery,
+    { includeMetadataChanges: Boolean(dateRange.requireServer) },
     (snapshot) => {
-      onData(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+      if (dateRange.requireServer && snapshot.metadata.hasPendingWrites) return;
+      onData(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), snapshot.metadata.fromCache);
     },
     onError,
   );

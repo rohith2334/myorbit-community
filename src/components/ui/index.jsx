@@ -72,6 +72,8 @@ function useDialogBehavior(open, onClose) {
     )];
     focusable()[0]?.focus();
     function handleKeyDown(event) {
+      const openDialogs = [...document.querySelectorAll('[aria-modal="true"]')];
+      if (openDialogs.at(-1) !== dialog) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         closeRef.current?.();

@@ -4,9 +4,11 @@ import { paiseToRupees, rupeesToPaise } from './money';
 import { buildExpenseShares, validateParticipants } from './groupUtils';
 import { expenseSchema, incomeSchema, parseForm } from '../shared/validation';
 import { getCalendarDateKey } from '../shared/dateUtils';
+import { PaymentChips } from './PaymentChips';
+import { paymentChoices, paymentFields } from './payment';
 import { TodayExpenseForm } from '../today/TodayExpenseForm';
 
-function getDefaultValues(type, initialRecord, currentPersonId, initialDate) {
+function getDefaultValues(type, initialRecord, currentPersonId, initialDate, accounts) {
   const record = initialRecord || {};
   return {
     title: record.title || '',
@@ -14,9 +16,7 @@ function getDefaultValues(type, initialRecord, currentPersonId, initialDate) {
     categoryId: record.categoryId || '',
     subcategoryId: record.subcategoryId || '',
     date: record.date || initialDate || getCalendarDateKey(),
-    paymentMethod: record.paymentMethod || PAYMENT_METHODS[0],
-    accountId: record.accountId || '',
-    creditCardId: record.creditCardId || '',
+    ...paymentFields(record, accounts, PAYMENT_METHODS[0]),
     paidByPersonId: record.paidByPersonId || currentPersonId || '',
     membersPresent: record.membersPresent || 1,
     splitType: record.splitType || 'equal',
@@ -46,12 +46,13 @@ export function TransactionForm({
   initialDate,
   onAddPerson,
   onAddCategory,
+  onManageCategories,
   commonPeople = [],
   onSave,
   onCancel,
 }) {
   const [values, setValues] = useState(() =>
-    getDefaultValues(type, initialRecord, currentPersonId, initialDate),
+    getDefaultValues(type, initialRecord, currentPersonId, initialDate, accounts),
   );
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -171,6 +172,7 @@ export function TransactionForm({
         initialDate={initialDate}
         initialRecord={initialRecord}
         onAddCategory={onAddCategory}
+        onManageCategories={onManageCategories}
         onAddPerson={onAddPerson}
         onCancel={onCancel}
         onSave={onSave}
@@ -180,6 +182,7 @@ export function TransactionForm({
     );
   }
 
+  const choices = type === 'expense' ? paymentChoices(values, accounts, creditCards) : null;
   return (
     <form className={`form-stack transaction-form${type === 'expense' ? ' transaction-form--expense' : ''}`} onSubmit={submit}>
       {formError && <p className="inline-error inline-error--local transaction-form__error" role="alert">{formError}</p>}
@@ -215,9 +218,17 @@ export function TransactionForm({
           <div className="form-row transaction-form__categories">
             <label className="field transaction-form__field--category">
               <span className="field__label">Category</span>
-              <select className="input" onChange={(event) => update('categoryId', event.target.value)} value={values.categoryId}>
+              <select
+                className="input"
+                onChange={(event) => {
+                  if (event.target.value === '__manage_categories__') onManageCategories?.();
+                  else update('categoryId', event.target.value);
+                }}
+                value={values.categoryId}
+              >
                 <option value="">Choose category</option>
                 {categories.map((category) => <option key={category.id} value={category.id}>{category.emoji ? `${category.emoji} ` : ''}{category.name}</option>)}
+                <option value="__manage_categories__">Manage categories…</option>
               </select>
               {errors.categoryId && <span className="field-error">{errors.categoryId}</span>}
             </label>
@@ -231,28 +242,16 @@ export function TransactionForm({
               </select>
             </label>
           </div>
-          <div className="form-row transaction-form__payment">
-            <label className="field transaction-form__field--payment">
-              <span className="field__label">Payment method</span>
-              <select className="input" onChange={(event) => update('paymentMethod', event.target.value)} value={values.paymentMethod}>
-                {PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}
-              </select>
-            </label>
-            <label className="field transaction-form__field--account">
-              <span className="field__label">Paid from account (optional)</span>
-              <select className="input" onChange={(event) => { update('accountId', event.target.value); if (event.target.value) update('creditCardId', ''); }} value={values.accountId}>
-                <option value="">No account linked</option>
-                {accounts.map((account) => <option disabled={account.status === 'archived' || (account.currency || 'INR') !== 'INR'} key={account.id} value={account.id}>{account.name}{(account.currency || 'INR') !== 'INR' ? ` · ${account.currency} not supported for INR transactions` : ''}</option>)}
-              </select>
-            </label>
-            <label className="field transaction-form__field--card">
-              <span className="field__label">Credit card (optional)</span>
-              <select className="input" onChange={(event) => { update('creditCardId', event.target.value); if (event.target.value) update('accountId', ''); }} value={values.creditCardId}>
-                <option value="">No credit card linked</option>
-                {creditCards.map((card) => <option disabled={card.status === 'archived' || (card.currency || 'INR') !== 'INR'} key={card.id} value={card.id}>{card.nickname} · {card.bankName}{(card.currency || 'INR') !== 'INR' ? ` · ${card.currency} not supported for INR transactions` : ''}</option>)}
-              </select>
-            </label>
-          </div>
+          <PaymentChips
+            className="transaction-form__field--payment"
+            choices={choices}
+            unlinkedMethods={PAYMENT_METHODS}
+            onChange={(payment) => {
+              setFormError('');
+              setValues((current) => ({ ...current, ...payment }));
+            }}
+            error={errors.accountId || errors.creditCardId}
+          />
           <label className="field transaction-form__field--payer">
             <span className="field__label">Paid by</span>
             <select className="input" onChange={(event) => update('paidByPersonId', event.target.value)} value={values.paidByPersonId}>
@@ -409,7 +408,7 @@ export function TransactionForm({
       )}
       <div className={`modal__actions${type === 'expense' ? ' transaction-form__actions' : ''}`}>
         <button className="button button--secondary" onClick={onCancel} type="button">Cancel</button>
-        <button className="button button--primary" disabled={saving} type="submit">
+        <button className="button button--primary" disabled={saving || choices?.unavailable} type="submit">
           {saving ? 'Saving…' : initialRecord ? 'Save changes' : `Add ${type}`}
         </button>
       </div>

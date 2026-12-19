@@ -41,7 +41,7 @@ import {
 import { HabitTracker } from '../habits/HabitTracker';
 import { setCompletion } from '../habits/habitsService';
 import { getCalendarToday, toDateKey } from '../shared/dateUtils';
-import { DEFAULT_EXPENSE_CATEGORIES } from '../expenses/categories';
+import { mergeExpenseCategories } from '../expenses/categories';
 import { calculatePercentageChange, calculateSavings } from '../expenses/financeUtils';
 import { getPayerAnalytics } from '../expenses/groupUtils';
 import { getHabitFinanceCorrelations } from './correlationUtils';
@@ -95,7 +95,7 @@ export function DashboardPage() {
   const savings = calculateSavings(totalIncome, totalExpenses);
   const payerAnalytics = getPayerAnalytics(monthlyExpenses, peopleState.records);
   const monthBudgets = budgetsState.records.filter((budget) => budget.month === monthKey);
-  const categoryList = [...DEFAULT_EXPENSE_CATEGORIES, ...categoriesState.records];
+  const categoryList = mergeExpenseCategories(categoriesState.records);
   const overallBudgets = monthBudgets.filter((budget) => !budget.categoryId);
   const relevantBudgets = overallBudgets.length ? overallBudgets : monthBudgets;
   const totalBudget = sumPaise(relevantBudgets);

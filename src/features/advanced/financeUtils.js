@@ -1,4 +1,5 @@
 import { addDays, addMonths, addWeeks, addYears, endOfMonth, format, parseISO, setDate } from 'date-fns';
+import { validateReservations } from './wallet';
 import { Timestamp } from 'firebase/firestore';
 
 export const DATA_VERSION = 1;
@@ -150,7 +151,7 @@ export function validateBackup(input, existingCollections = {}) {
       }
       if (seen.has(record.id)) throw new Error(`Duplicate ID "${record.id}" in ${name} backup records.`);
       seen.add(record.id);
-      for (const field of ['amountPaise', 'openingBalancePaise', 'limitPaise', 'outstandingPaise', 'targetPaise', 'savedPaise', 'monthlyContributionPaise']) {
+      for (const field of ['amountPaise', 'reservedPaise', 'balanceTargetPaise', 'openingBalancePaise', 'limitPaise', 'outstandingPaise', 'targetPaise', 'savedPaise', 'monthlyContributionPaise']) {
         if (record[field] !== undefined && (!Number.isSafeInteger(record[field]) || record[field] < 0)) {
           throw new Error(`${name} record "${record.id}" has an invalid ${field}.`);
         }
@@ -257,7 +258,9 @@ export function validateBackup(input, existingCollections = {}) {
   for (const completion of records.completions) {
     if (!incomingReferences.habits.has(completion.habitId)) throw new Error(`Completion "${completion.id}" references a missing habit.`);
   }
+  validateReservations(accountRecords, [...(existingCollections.savingsGoals || []), ...collections.savingsGoals]);
   for (const contribution of records.goalContributions) {
+    requireReference(accountIds, contribution.accountId, 'account', `Goal contribution "${contribution.id}"`);
     if (!incomingReferences.savingsGoals.has(contribution.goalId)) throw new Error(`Goal contribution "${contribution.id}" references a missing savings goal.`);
   }
   return {

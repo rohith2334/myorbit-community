@@ -9,6 +9,21 @@ export const DEFAULT_EXPENSE_CATEGORIES = [
   { id: 'other', name: 'Other', emoji: '🏷️', color: '#B9C1D0', subcategories: ['Gifts', 'Donations', 'Miscellaneous'] },
 ];
 
+export function mergeExpenseCategories(savedCategories = []) {
+  const savedById = new Map(savedCategories.map((category) => [category.id, category]));
+  const defaultIds = new Set(DEFAULT_EXPENSE_CATEGORIES.map((category) => category.id));
+  const defaults = DEFAULT_EXPENSE_CATEGORIES.map((category) => ({
+    ...category,
+    ...savedById.get(category.id),
+    id: category.id,
+    isCustom: false,
+  })).filter((category) => !category.isArchived);
+  const custom = savedCategories
+    .filter((category) => !defaultIds.has(category.id) && !category.isArchived)
+    .map((category) => ({ ...category, isCustom: true }));
+  return [...defaults, ...custom];
+}
+
 export const PAYMENT_METHODS = [
   'Cash',
   'UPI',

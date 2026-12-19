@@ -180,21 +180,52 @@ export function isGroupExpense(expense) {
     ));
 }
 
+function getValidSettlementShares(expense, people) {
+  const shares = expense.participantShares;
+  if (!Array.isArray(shares) || shares.length === 0) return null;
+  if (
+    Number(expense.unidentifiedAttendees || 0) > 0 ||
+    shares.length !== Number(expense.membersPresent || shares.length)
+  ) return null;
+  if (shares.some((share) => !share.personId || !Number.isInteger(share.amountPaise))) return null;
+  if (new Set(shares.map((share) => share.personId)).size !== shares.length) return null;
+  if (shares.reduce((sum, share) => sum + share.amountPaise, 0) !== expense.amountPaise) return null;
+  const payerId = expense.paidByPersonId;
+  if (!payerId || !people.some((person) => person.id === payerId) ||
+    shares.some((share) => !people.some((person) => person.id === share.personId))) return null;
+  return shares;
+}
+
+export function getSettlementTransactions(expenses, people, personId, currentUserId) {
+  return expenses.flatMap((expense) => {
+    const shares = getValidSettlementShares(expense, people);
+    if (!shares) return [];
+    const payerId = expense.paidByPersonId;
+    let counterpartyShare;
+    let direction;
+    if (payerId === currentUserId) {
+      counterpartyShare = shares.find((share) => share.personId === personId);
+      direction = 1;
+    } else if (payerId === personId) {
+      counterpartyShare = shares.find((share) => share.personId === currentUserId);
+      direction = -1;
+    }
+    if (!counterpartyShare || counterpartyShare.amountPaise === 0) return [];
+    return [{
+      expenseId: expense.id,
+      date: expense.date,
+      title: expense.title,
+      amountPaise: direction * counterpartyShare.amountPaise,
+    }];
+  }).sort((left, right) => right.date.localeCompare(left.date));
+}
+
 export function calculateSettlementBalances(expenses, people, currentUserId) {
   const balances = new Map();
   for (const expense of expenses) {
-    const shares = expense.participantShares;
-    if (!Array.isArray(shares) || shares.length === 0) continue;
-    if (
-      Number(expense.unidentifiedAttendees || 0) > 0 ||
-      shares.length !== Number(expense.membersPresent || shares.length)
-    ) continue;
-    if (shares.some((share) => !share.personId || !Number.isInteger(share.amountPaise))) continue;
-    if (new Set(shares.map((share) => share.personId)).size !== shares.length) continue;
-    if (shares.reduce((sum, share) => sum + share.amountPaise, 0) !== expense.amountPaise) continue;
+    const shares = getValidSettlementShares(expense, people);
+    if (!shares) continue;
     const payerId = expense.paidByPersonId;
-    if (!payerId || !people.some((person) => person.id === payerId) ||
-      shares.some((share) => !people.some((person) => person.id === share.personId))) continue;
     for (const share of shares) {
       if (share.personId === payerId) continue;
       const key = [share.personId, payerId].sort().join(':');

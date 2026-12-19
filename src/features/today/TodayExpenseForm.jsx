@@ -6,15 +6,8 @@ import { getCalendarDateKey } from '../shared/dateUtils';
 import { buildExpenseShares } from '../expenses/groupUtils';
 import { paiseToRupees, rupeesToPaise } from '../expenses/money';
 import { getPersonAvatar } from '../people/personAvatar';
-
-function getPaymentMethod(account) {
-  const type = (account.type || '').toLowerCase();
-  if (type.includes('cash')) return 'Cash';
-  if (type.includes('upi')) return 'UPI';
-  if (type.includes('debit')) return 'Debit Card';
-  if (type.includes('credit')) return 'Credit Card';
-  return 'Bank Transfer';
-}
+import { PaymentChips } from '../expenses/PaymentChips';
+import { paymentChoices, paymentFields } from '../expenses/payment';
 
 function normalizePersonName(name) {
   return name.trim().toLocaleLowerCase();
@@ -61,6 +54,7 @@ export function TodayExpenseForm({
   initialRecord = null,
   showDate = false,
   onAddCategory,
+  onManageCategories,
   onAddPerson,
   onCancel,
   onSave,
@@ -71,10 +65,8 @@ export function TodayExpenseForm({
   const [note, setNote] = useState(initialRecord?.title || '');
   const [description, setDescription] = useState(initialRecord?.notes || '');
   const [categoryId, setCategoryId] = useState(initialRecord?.categoryId || '');
-  const [paymentSource, setPaymentSource] = useState(
-    initialRecord?.accountId ? `account:${initialRecord.accountId}`
-      : initialRecord?.creditCardId ? `card:${initialRecord.creditCardId}` : '',
-  );
+  const [payment, setPayment] = useState(() => paymentFields(initialRecord, accounts));
+  const choices = paymentChoices(payment, accounts, creditCards);
   const [paidByPersonId, setPaidByPersonId] = useState(
     initialRecord?.paidByPersonId || currentPersonId || 'current-user',
   );
@@ -96,6 +88,7 @@ export function TodayExpenseForm({
   ));
   const [date, setDate] = useState(initialRecord?.date || initialDate);
   const [addedPeople, setAddedPeople] = useState([]);
+  const [addingPerson, setAddingPerson] = useState(false);
   const [personSearch, setPersonSearch] = useState('');
   const [showSplitDialog, setShowSplitDialog] = useState(false);
   const [newCategory, setNewCategory] = useState('');
@@ -107,13 +100,8 @@ export function TodayExpenseForm({
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const addingPersonRef = useRef(false);
 
-  const activeAccounts = accounts.filter((item) =>
-    item.status !== 'archived' && (item.currency || 'INR') === 'INR',
-  );
-  const activeCards = creditCards.filter((item) =>
-    item.status !== 'archived' && (item.currency || 'INR') === 'INR',
-  );
   const availableCategories = [
     ...categories,
     ...createdCategories.filter((created) => !categories.some((category) => category.id === created.id)),
@@ -281,7 +269,7 @@ export function TodayExpenseForm({
 
   async function addPerson() {
     const name = personSearch.trim();
-    if (!name || !onAddPerson) return;
+    if (!name || !onAddPerson || addingPersonRef.current) return;
     const existingPerson = availablePeople.find((person) =>
       normalizePersonName(person.name) === normalizePersonName(name),
     );
@@ -289,24 +277,35 @@ export function TodayExpenseForm({
       togglePerson(existingPerson.id);
       return;
     }
+    addingPersonRef.current = true;
+    setAddingPerson(true);
     setSplitDialogError('');
     try {
       const id = await onAddPerson(name);
-      setAddedPeople((current) => [...current, { id, name, status: 'active' }]);
-      setSelectedPeople((current) => [...current, id]);
+      setAddedPeople((current) => current.some((person) => person.id === id)
+        ? current
+        : [...current, { id, name, status: 'active' }]);
+      setSelectedPeople((current) => {
+        const alreadySelected = current.some((selectedId) => {
+          const person = availablePeople.find((item) => item.id === selectedId)
+            || (selectedId === id ? { id, name } : null);
+          return person && normalizePersonName(person.name) === normalizePersonName(name);
+        });
+        return alreadySelected ? current : [...current, id];
+      });
       setPersonSearch('');
       setSplitDialogError('');
     } catch (error) {
       setSplitDialogError(`Could not add person: ${error.message}`);
+    } finally {
+      addingPersonRef.current = false;
+      setAddingPerson(false);
     }
   }
 
   async function submit(event) {
     event.preventDefault();
     if (savingRef.current) return;
-    const [sourceKind, sourceId] = paymentSource.split(':');
-    const account = sourceKind === 'account' ? activeAccounts.find((item) => item.id === sourceId) : null;
-    const card = sourceKind === 'card' ? activeCards.find((item) => item.id === sourceId) : null;
     let amountPaise;
     try {
       amountPaise = rupeesToPaise(amount);
@@ -337,9 +336,7 @@ export function TodayExpenseForm({
       categoryId,
       subcategoryId: '',
       date,
-      paymentMethod: card ? 'Credit Card' : account ? getPaymentMethod(account) : 'Other',
-      accountId: account?.id || '',
-      creditCardId: card?.id || '',
+      ...payment,
       paidByPersonId,
       membersPresent: participants.length || 1,
       splitType: splitType === 'shares' ? 'custom' : splitType,
@@ -364,7 +361,7 @@ export function TodayExpenseForm({
       setNote('');
       setDescription('');
       setCategoryId('');
-      setPaymentSource('');
+      setPayment(paymentFields());
       setPaidByPersonId(currentPersonId || 'current-user');
       setTags('');
       setSelectedPeople(currentPersonId ? [currentPersonId] : []);
@@ -525,9 +522,18 @@ export function TodayExpenseForm({
       <div className="field today-expense-field--category">
         <span className="field__label">Category</span>
         <div className="today-category-row">
-          <select aria-label="Category" className="input" onChange={(event) => setCategoryId(event.target.value)} value={categoryId}>
+          <select
+            aria-label="Category"
+            className="input"
+            onChange={(event) => {
+              if (event.target.value === '__manage_categories__') onManageCategories?.();
+              else setCategoryId(event.target.value);
+            }}
+            value={categoryId}
+          >
             <option value="">Choose category</option>
             {availableCategories.map((category) => <option key={category.id} value={category.id}>{category.emoji ? `${category.emoji} ` : ''}{category.name}</option>)}
+            <option value="__manage_categories__">Manage categories…</option>
           </select>
           <button
             aria-label={showCategoryInput ? 'Cancel adding category' : 'Add category'}
@@ -562,6 +568,23 @@ export function TodayExpenseForm({
           </div>
         )}
       </div>
+
+      <label className="field today-expense-field--tags">
+        <span className="field__label">Tags <span className="field__optional">Optional</span></span>
+        <input
+          className="input"
+          onChange={(event) => setTags(event.target.value)}
+          placeholder="Add tags separated by commas"
+          value={tags}
+        />
+      </label>
+
+      <PaymentChips
+        className="today-expense-field--payment"
+        choices={choices}
+        onChange={setPayment}
+        error={errors.accountId || errors.creditCardId}
+      />
 
       <label className="field today-expense-field--description">
         <span className="field__label">Description <span className="field__optional">Optional</span></span>
@@ -599,38 +622,6 @@ export function TodayExpenseForm({
         </button>
       </div>
 
-      <label className="field today-expense-field--payment">
-        <span className="field__label">Pay with</span>
-        <select className="input" onChange={(event) => setPaymentSource(event.target.value)} value={paymentSource}>
-          <option value="">No account or card</option>
-          {activeAccounts.length > 0 && <optgroup label="Accounts">
-            {activeAccounts.map((account) => (
-              <option key={account.id} value={`account:${account.id}`}>
-                {account.name} · {account.type || 'Account'}
-              </option>
-            ))}
-          </optgroup>}
-          {activeCards.length > 0 && <optgroup label="Credit cards">
-            {activeCards.map((card) => (
-              <option key={card.id} value={`card:${card.id}`}>
-                {card.nickname} · {card.bankName} · Credit card
-              </option>
-            ))}
-          </optgroup>}
-        </select>
-        {errors.accountId && <span className="field-error">{errors.accountId}</span>}
-      </label>
-
-      <label className="field today-expense-field--tags">
-        <span className="field__label">Tags <span className="field__optional">Optional</span></span>
-        <input
-          className="input"
-          onChange={(event) => setTags(event.target.value)}
-          placeholder="Add tags separated by commas"
-          value={tags}
-        />
-      </label>
-
       <p className="today-private-hint today-expense-privacy-note">
         Private tracking note · Only saved in your expense record. No one is notified.
       </p>
@@ -639,7 +630,7 @@ export function TodayExpenseForm({
           Cancel
         </button>
       )}
-      <button aria-live="polite" className="button button--primary today-expense-submit" disabled={saving} type="submit">
+      <button aria-live="polite" className="button button--primary today-expense-submit" disabled={saving || choices.unavailable} type="submit">
         {saving ? 'Saving expense…' : 'Add expense'}
       </button>
       <Modal
@@ -746,11 +737,11 @@ export function TodayExpenseForm({
             {personSearch.trim() && !exactSearchMatch && onAddPerson && (
               <button
                 className="button button--secondary"
-                disabled={!personSearch.trim()}
+                disabled={!personSearch.trim() || addingPerson}
                 onClick={addPerson}
                 type="button"
               >
-                <Plus size={16} /> Add “{personSearch.trim()}”
+                <Plus size={16} /> {addingPerson ? 'Adding…' : `Add “${personSearch.trim()}”`}
               </button>
             )}
           </div>

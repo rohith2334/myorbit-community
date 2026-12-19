@@ -1,6 +1,19 @@
-import { collection, doc, getDoc, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
 import { db } from '../../lib/firebase';
-import { createRecord, updateRecord } from '../../services/firestoreService';
+import { createRecord, setRecord, updateRecord } from '../../services/firestoreService';
+import { DEFAULT_EXPENSE_CATEGORIES } from './categories';
+import { accountChange, cardChange } from '../advanced/wallet';
 import { addRecurrenceInterval } from '../advanced/financeUtils';
 
 export function saveExpense(uid, expenseId, values) {
@@ -64,13 +77,8 @@ async function saveAccountLinkedTransaction(uid, collectionName, recordId, value
       const oldAmount = oldRecord.accountId === id && oldInRange ? Number(oldRecord.amountPaise) || 0 : 0;
       const newAmount = values.accountId === id && newInRange ? Number(values.amountPaise) || 0 : 0;
       const delta = direction === 'debit' ? oldAmount - newAmount : newAmount - oldAmount;
-      if (account.preventOverdraft && direction === 'debit' &&
-        newInRange &&
-        Number(account.currentBalancePaise) - oldAmount < newAmount) {
-        throw new Error('This expense exceeds the reliable available account balance.');
-      }
       if (delta) transaction.update(accountReferences[accountIds.indexOf(id)], {
-        currentBalancePaise: (Number(account.currentBalancePaise) || 0) + delta,
+        currentBalancePaise: accountChange(account, delta),
         updatedAt: serverTimestamp(),
       });
     }
@@ -81,7 +89,7 @@ async function saveAccountLinkedTransaction(uid, collectionName, recordId, value
       const newAmount = values.creditCardId === id ? Number(values.amountPaise) || 0 : 0;
       const delta = newAmount - oldAmount;
       if (delta) transaction.update(cardReferences[cardIds.indexOf(id)], {
-        outstandingPaise: Math.max(0, (Number(card.outstandingPaise) || 0) + delta),
+        outstandingPaise: cardChange(card, delta),
         updatedAt: serverTimestamp(),
       });
     }
@@ -102,8 +110,57 @@ export function saveBudget(uid, budgetId, values) {
     : createRecord(uid, 'budgets', values);
 }
 
-export function saveCategory(uid, values) {
-  return createRecord(uid, 'categories', values);
+export function saveCategory(uid, values, categoryId) {
+  return categoryId
+    ? setRecord(uid, 'categories', categoryId, values)
+    : createRecord(uid, 'categories', values);
+}
+
+export async function deleteCategory(uid, categoryId) {
+  if (!db) throw new Error('Firestore is not configured.');
+  if (!categoryId || categoryId === 'other') throw new Error('The Other category cannot be deleted.');
+
+  const expensesReference = collection(db, 'users', uid, 'expenses');
+  const matchingExpenses = await getDocs(query(
+    expensesReference,
+    where('categoryId', '==', categoryId),
+  ));
+  const categoryReference = doc(db, 'users', uid, 'categories', categoryId);
+  const isDefault = DEFAULT_EXPENSE_CATEGORIES.some((category) => category.id === categoryId);
+  const expenses = matchingExpenses.docs;
+  const batchSize = 450;
+
+  if (!expenses.length) {
+    const batch = writeBatch(db);
+    if (isDefault) {
+      batch.set(categoryReference, { isArchived: true, updatedAt: serverTimestamp() }, { merge: true });
+    } else {
+      batch.delete(categoryReference);
+    }
+    await batch.commit();
+    return 0;
+  }
+
+  for (let start = 0; start < expenses.length; start += batchSize) {
+    const batch = writeBatch(db);
+    const batchExpenses = expenses.slice(start, start + batchSize);
+    batchExpenses.forEach((expense) => batch.update(expense.ref, {
+      categoryId: 'other',
+      subcategoryId: '',
+      updatedAt: serverTimestamp(),
+    }));
+
+    if (start + batchSize >= expenses.length) {
+      if (isDefault) {
+        batch.set(categoryReference, { isArchived: true, updatedAt: serverTimestamp() }, { merge: true });
+      } else {
+        batch.delete(categoryReference);
+      }
+    }
+    await batch.commit();
+  }
+
+  return expenses.length;
 }
 
 export async function savePerson(uid, personId, values) {
@@ -163,7 +220,7 @@ export async function removeTransaction(uid, collectionName, id) {
         const amount = Number(record.amountPaise) || 0;
         const delta = collectionName === 'expenses' ? amount : -amount;
         transaction.update(accountReference, {
-          currentBalancePaise: (Number(account.currentBalancePaise) || 0) + delta,
+          currentBalancePaise: accountChange(account, delta),
           updatedAt: serverTimestamp(),
         });
       }

@@ -4,7 +4,7 @@ import { watchCollection } from '../services/firestoreService';
 
 export function useFirestoreCollection(collectionName, sortField = 'createdAt', dateRange = {}) {
   const { user } = useAuth();
-  const { dateField, startDate, endDate } = dateRange;
+  const { dateField, startDate, endDate, requireServer } = dateRange;
   const [state, setState] = useState({
     uid: null,
     records: [],
@@ -20,10 +20,11 @@ export function useFirestoreCollection(collectionName, sortField = 'createdAt', 
     return watchCollection(
       user.uid,
       collectionName,
-      (nextRecords) => {
+      (nextRecords, fromCache) => {
         setState({
           uid: user.uid,
           records: nextRecords,
+          fromCache,
           loading: false,
           error: '',
         });
@@ -37,9 +38,9 @@ export function useFirestoreCollection(collectionName, sortField = 'createdAt', 
         }));
       },
       sortField,
-      { dateField, startDate, endDate },
+      { dateField, startDate, endDate, requireServer },
     );
-  }, [collectionName, sortField, dateField, startDate, endDate, user?.uid]);
+  }, [collectionName, sortField, dateField, startDate, endDate, requireServer, user?.uid]);
 
   function setRecords(update) {
     setState((current) => {
@@ -53,6 +54,7 @@ export function useFirestoreCollection(collectionName, sortField = 'createdAt', 
 
   const isCurrentUserState = state.uid === user?.uid && Boolean(user?.uid);
   return {
+    fromCache: isCurrentUserState && state.fromCache,
     records: isCurrentUserState ? state.records : [],
     setRecords,
     loading: user?.uid ? !isCurrentUserState || state.loading : false,

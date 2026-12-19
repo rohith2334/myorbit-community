@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { Archive, Pencil, Plus, RotateCcw, Users, WalletCards } from 'lucide-react';
+import { Archive, Download, Pencil, Plus, RotateCcw, Users, WalletCards } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
 import {
@@ -15,12 +15,14 @@ import {
   Tabs,
 } from '../../components/ui';
 import { formatINR, rupeesToPaise } from '../expenses/money';
-import { calculateOutstandingSettlement, calculateSettlementBalances, getKnownGroupShares, getPayerAnalytics } from '../expenses/groupUtils';
+import { calculateOutstandingSettlement, calculateSettlementBalances, getKnownGroupShares, getPayerAnalytics, getSettlementTransactions } from '../expenses/groupUtils';
 import { personSchema, settlementSchema, parseForm } from '../shared/validation';
 import { getCalendarDateKey } from '../shared/dateUtils';
 import { ensureCurrentUserPerson, savePerson } from '../expenses/expensesService';
 import { saveSettlement, updatePersonStatus } from './peopleService';
 import { getPersonAvatar } from './personAvatar';
+import { downloadFile } from '../advanced/exportUtils';
+import { createSettlementImageSvg } from './settlementExport';
 
 const personColors = ['#FDBA9A', '#F4A6C1', '#C9A7EB', '#A8D5F2', '#A8E6CF', '#FFE29A'];
 const sections = [
@@ -36,6 +38,7 @@ export function PeoplePage() {
   const [section, setSection] = useState('people');
   const [showArchived, setShowArchived] = useState(false);
   const [selectedId, setSelectedId] = useState('');
+  const [owedPersonId, setOwedPersonId] = useState('');
   const [editingPerson, setEditingPerson] = useState(null);
   const [showSettlement, setShowSettlement] = useState(false);
   const [formError, setFormError] = useState('');
@@ -55,6 +58,14 @@ export function PeoplePage() {
     [expenses, people, currentPersonId],
   );
   const settlements = settlementsState.records;
+  const peopleOweMe = openBalances
+    .filter((balance) => balance.toPersonId === currentPersonId)
+    .sort((left, right) => right.amountPaise - left.amountPaise);
+  const selectedOwedBalance = peopleOweMe.find((balance) => balance.fromPersonId === owedPersonId) || peopleOweMe[0];
+  const selectedOwedPerson = people.find((person) => person.id === selectedOwedBalance?.fromPersonId);
+  const owedTransactions = selectedOwedBalance
+    ? getSettlementTransactions(expenses, people, selectedOwedBalance.fromPersonId, currentPersonId)
+    : [];
   const loading = peopleState.loading || expensesState.loading || settlementsState.loading;
   const error = peopleState.error || expensesState.error || settlementsState.error;
 
@@ -104,6 +115,18 @@ export function PeoplePage() {
       setFormError('');
     } catch (saveError) {
       setFormError(`Could not record settlement: ${saveError.message}`);
+    }
+  }
+
+  function handleExportOwedImage() {
+    if (!selectedOwedPerson || !selectedOwedBalance) return;
+    try {
+      const svg = createSettlementImageSvg(selectedOwedPerson.name, selectedOwedBalance.amountPaise, owedTransactions);
+      const filename = `${selectedOwedPerson.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-owes-you.svg`;
+      downloadFile(filename, svg, 'image/svg+xml');
+      setFormError('');
+    } catch (exportError) {
+      setFormError(`Could not export balance image: ${exportError.message}`);
     }
   }
 
@@ -164,6 +187,55 @@ export function PeoplePage() {
         </div>
       ) : (
         <div className="feature-stack">
+          <Card className="data-card">
+            <div className="card-heading"><div><h2>People who owe you</h2><p>Net balances from fully identified group expenses. Recorded settlements do not change these suggested balances.</p></div></div>
+            {peopleOweMe.length ? (
+              <div className="people-layout settlement-debt-layout">
+                <div aria-label="People who owe you" className="settlement-debtor-list">
+                  {peopleOweMe.map((balance) => {
+                    const person = people.find((entry) => entry.id === balance.fromPersonId);
+                    if (!person) return null;
+                    const selected = selectedOwedBalance?.fromPersonId === person.id;
+                    return (
+                      <button
+                        aria-pressed={selected}
+                        className={`person-row${selected ? ' is-selected' : ''}`}
+                        key={person.id}
+                        onClick={() => setOwedPersonId(person.id)}
+                        type="button"
+                      >
+                        <PersonAvatar className="person-avatar" person={person} />
+                        <span className="person-row__copy"><strong>{person.name}</strong><small>{person.nickname || 'Person'}</small></span>
+                        <strong className="settlement-debtor-amount">{formatINR(balance.amountPaise)}</strong>
+                      </button>
+                    );
+                  })}
+                </div>
+                {selectedOwedPerson && selectedOwedBalance && (
+                  <div className="settlement-debt-detail">
+                    <div className="settlement-debt-header">
+                      <div><h3>{selectedOwedPerson.name}</h3><p>Net amount they owe you</p></div>
+                      <strong>{formatINR(selectedOwedBalance.amountPaise)}</strong>
+                    </div>
+                    <div className="settlement-transaction-heading">
+                      <h4>Transactions</h4>
+                      <button className="button button--secondary" onClick={handleExportOwedImage} type="button"><Download size={15} /> Export image</button>
+                    </div>
+                    {owedTransactions.length ? (
+                      <div className="person-transaction-list">
+                        {owedTransactions.map((transaction) => (
+                          <div className="person-expense-row settlement-transaction-row" key={transaction.expenseId}>
+                            <span><strong>{transaction.title}</strong><small>{transaction.date} · {transaction.amountPaise > 0 ? 'They owe you' : 'You owe them'}</small></span>
+                            <strong className={transaction.amountPaise > 0 ? 'settlement-credit' : 'settlement-debit'}>{formatINR(Math.abs(transaction.amountPaise))}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    ) : <p className="hint-text">No matching transactions were found for this balance.</p>}
+                  </div>
+                )}
+              </div>
+            ) : <EmptyState description="Fully identified group expenses will show people who owe you here." icon={Users} title="No one owes you right now" />}
+          </Card>
           <Card className="data-card">
             <div className="card-heading"><div><h2>Possible balances from known shares</h2><p>Suggestions only; expenses do not automatically create debt. Only fully identified and balanced shares are included.</p></div></div>
             {openBalances.length ? <div className="settlement-suggestions">{openBalances.map((balance, index) => {

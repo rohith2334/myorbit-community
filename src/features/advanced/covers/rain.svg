@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 120" preserveAspectRatio="xMaxYMax meet">
+<defs>
+<linearGradient id="fade2">
+<stop stop-color="#e5f8f4"/>
+<stop offset=".4" stop-color="#e5f8f4" stop-opacity="0"/>
+</linearGradient>
+</defs>
+<path fill="#a9dfd2" d="M0 101Q54 72 101 89T220 59V120H0Z"/>
+<path fill="#81cabc" d="M0 120Q104 108 138 92T220 84V120Z"/>
+<ellipse cx="120" cy="106" rx="51" ry="5" fill="#4caea3"/>
+<path d="M39 23l-5 8M72 9l-4 9M201 54l-5 9M51 64l-5 9M166 69l-5 9M185 16l-5 9M94 72l-5 9" stroke-linecap="round" stroke="#52b9b5" stroke-width="3"/>
+<g transform="rotate(11 117 58)">
+<path d="M120 14V94C120 107 102 107 102 94" fill="none" stroke="#185c63" stroke-width="5" stroke-linecap="round"/>
+<path d="M57 68C62 2 178 2 183 68Q168 53 151 68Q120 53 89 68Q73 53 57 68" fill="#ff7959"/>
+<path d="M89 68Q92 24 120 18Q147 24 151 68Q120 53 89 68" fill="#ffab73"/>
+<path d="M120 18Q167 31 165 61Q176 61 183 68Q180 22 120 18" fill="#ec5c4e"/>
+</g>
+<g fill="#ffca58" stroke="#e89e32" stroke-width="1.5">
+<ellipse cx="159" cy="99" rx="16" ry="5"/>
+<ellipse cx="159" cy="94" rx="16" ry="5"/>
+<ellipse cx="159" cy="89" rx="16" ry="5"/>
+</g>
+<rect width="220" height="120" fill="url(#fade2)"/>
+</svg>

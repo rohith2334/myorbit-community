@@ -1,0 +1,147 @@
+.payment-chips {
+  min-width: 0;
+}
+
+.payment-chips__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 20px;
+}
+
+.payment-chips__heading button {
+  color: var(--color-brand-hover);
+  font-size: var(--type-supporting);
+  font-weight: 600;
+}
+
+.payment-chips__choices,
+.payment-chips__methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.payment-chips__methods .field__label {
+  flex-basis: 100%;
+  margin-top: 4px;
+}
+
+.payment-chip {
+  --chip-color: var(--text-soft);
+  --chip-solid: #545d6c;
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.payment-chip[data-kind="Debit"] {
+  --chip-color: #14824a;
+  --chip-solid: #117442;
+}
+
+.payment-chip[data-kind="Credit"] {
+  --chip-color: #7540c1;
+  --chip-solid: #6938b6;
+}
+
+.dark .payment-chip[data-kind="Debit"] {
+  --chip-color: #60df9c;
+}
+
+.dark .payment-chip[data-kind="Credit"] {
+  --chip-color: #c7a2ff;
+}
+
+.payment-chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.payment-chip__body {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  height: 100%;
+  padding: 6px 11px;
+  border: 1px solid color-mix(in srgb, var(--chip-color) 42%, var(--surface));
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--chip-color) 14%, var(--surface));
+  color: color-mix(in srgb, var(--chip-color) 73%, var(--text));
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.payment-chip__body svg {
+  flex: none;
+}
+
+.payment-chip__body small {
+  border-left: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  padding-left: 6px;
+  font-size: var(--type-caption);
+  font-weight: 500;
+}
+
+.payment-chip:hover input:enabled + .payment-chip__body {
+  border-color: var(--chip-color);
+}
+
+.payment-chip input:checked + .payment-chip__body {
+  background: var(--chip-solid);
+  border-color: var(--chip-solid);
+  color: white;
+}
+
+.payment-chip input:focus-visible + .payment-chip__body {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.payment-chip input:disabled {
+  cursor: not-allowed;
+}
+
+.payment-chip input:disabled + .payment-chip__body {
+  border-style: dashed;
+  background: var(--surface-muted);
+}
+
+.payment-chips__methods .payment-chip__body {
+  min-height: 34px;
+  font-size: var(--type-supporting);
+}
+
+@media (max-width: 520px) {
+  .payment-chips__choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .payment-chips__choices .payment-chip__body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    row-gap: 1px;
+    min-height: 50px;
+    padding: 7px 10px;
+    border-radius: 16px;
+  }
+
+  .payment-chip__body svg {
+    grid-row: span 2;
+  }
+
+  .payment-chip__body small {
+    padding: 0;
+    border: 0;
+  }
+}

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 
-export function CategoryForm({ onSave, onCancel }) {
-  const [name, setName] = useState('');
-  const [emoji, setEmoji] = useState('');
-  const [color, setColor] = useState('#A8D5F2');
-  const [subcategories, setSubcategories] = useState('');
+export function CategoryForm({ initialCategory, onSave, onCancel }) {
+  const [name, setName] = useState(initialCategory?.name || '');
+  const [emoji, setEmoji] = useState(initialCategory?.emoji || '');
+  const [color, setColor] = useState(initialCategory?.color || '#A8D5F2');
+  const [subcategories, setSubcategories] = useState((initialCategory?.subcategories || []).join(', '));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -18,15 +18,17 @@ export function CategoryForm({ onSave, onCancel }) {
     setSaving(true);
     setError('');
     try {
-      await onSave({
+      const values = {
         name: cleanName,
         emoji: emoji.trim(),
         color,
         subcategories: subcategories.split(',').map((item) => item.trim()).filter(Boolean),
-        isCustom: true,
-      });
+        ...(initialCategory?.isCustom ? { isCustom: true } : {}),
+      };
+      if (initialCategory?.id) await onSave(values, initialCategory.id);
+      else await onSave({ ...values, isCustom: true });
     } catch (saveError) {
-      setError(`Could not add category: ${saveError.message}`);
+      setError(`Could not save category: ${saveError.message}`);
     } finally {
       setSaving(false);
     }
@@ -53,7 +55,7 @@ export function CategoryForm({ onSave, onCancel }) {
       </label>
       <div className="modal__actions">
         <button className="button button--secondary" onClick={onCancel} type="button">Cancel</button>
-        <button className="button button--primary" disabled={saving} type="submit">{saving ? 'Saving…' : 'Add category'}</button>
+        <button className="button button--primary" disabled={saving} type="submit">{saving ? 'Saving…' : initialCategory ? 'Save changes' : 'Add category'}</button>
       </div>
     </form>
   );

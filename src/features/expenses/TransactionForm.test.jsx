@@ -35,7 +35,7 @@ describe('group expense form', () => {
     expect(screen.getByLabelText('Category')).toBeInTheDocument();
     expect(screen.getByLabelText('Description')).toBeInTheDocument();
     expect(screen.getByText('Shared with', { exact: false })).toBeInTheDocument();
-    expect(screen.getByLabelText('Pay with')).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Pay with' })).toBeInTheDocument();
     expect(screen.getByLabelText(/Tags/)).toBeInTheDocument();
     expect(screen.getByLabelText('Date')).toBeInTheDocument();
     expect(screen.queryByLabelText('Members present')).not.toBeInTheDocument();
@@ -76,6 +76,35 @@ describe('group expense form', () => {
       />,
     );
     expect(screen.getByLabelText('Date')).toHaveValue('2026-11-08');
+  });
+
+  it('preselects the saved credit card and clears its link when switching to debit', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <TransactionForm
+        accounts={[{ id: 'checking', name: 'Checking', type: 'Debit card' }]}
+        creditCards={[{ id: 'rewards', nickname: 'Rewards' }]}
+        categories={DEFAULT_EXPENSE_CATEGORIES}
+        currentPersonId="me"
+        initialRecord={{
+          id: 'lunch', title: 'Lunch', amountPaise: 2500, categoryId: 'food-dining',
+          date: '2026-01-01', paymentMethod: 'Credit Card', creditCardId: 'rewards',
+          paidByPersonId: 'me', participants: [{ personId: 'me' }],
+        }}
+        onSave={onSave}
+        people={people}
+        type="expense"
+      />,
+    );
+    const credit = screen.getByRole('radio', { name: /Rewards.*Credit/i });
+    expect(credit).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: /Checking.*Debit/i }));
+    expect(credit).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      paymentMethod: 'Debit Card', accountId: 'checking', creditCardId: '',
+    });
   });
 
   it('does not invent participant identities when editing a legacy group expense', async () => {

@@ -42,7 +42,7 @@ describe('today expense form', () => {
     fireEvent.change(screen.getByLabelText('Amount (INR)'), { target: { value: '125.50' } });
     fireEvent.change(screen.getByLabelText(/Note/), { target: { value: 'Lunch' } });
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'food-dining' } });
-    fireEvent.change(screen.getByLabelText('Pay with'), { target: { value: 'account:upi-account' } });
+    fireEvent.click(screen.getByRole('radio', { name: /Daily UPI.*Debit/i }));
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Team lunch' } });
     fireEvent.change(screen.getByLabelText(/Tags/), { target: { value: 'lunch, work' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add expense' }));
@@ -68,7 +68,8 @@ describe('today expense form', () => {
     fireEvent.change(screen.getByLabelText('Amount (INR)'), { target: { value: '20' } });
     fireEvent.change(screen.getByLabelText(/Note/), { target: { value: 'Cab fare' } });
     fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'food-dining' } });
-    fireEvent.change(screen.getByLabelText('Pay with'), { target: { value: 'card:card-1' } });
+    fireEvent.click(screen.getByRole('radio', { name: /Daily UPI.*Debit/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /Travel.*Credit/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Add expense' }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
@@ -78,6 +79,41 @@ describe('today expense form', () => {
       accountId: '',
       creditCardId: 'card-1',
     });
+    expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument();
+  });
+
+  it('shows named debit and credit chips and selects only one eligible source at a time', () => {
+    renderExpenseForm({
+      accounts: [
+        { id: 'same', name: 'Everyday', type: 'Debit card' },
+        { id: 'salary', name: 'Salary', type: 'Salary account' },
+        { id: 'cash', name: 'Pocket money', type: 'Cash wallet' },
+        { id: 'old', name: 'Closed', status: 'archived' },
+        { id: 'legacy', name: 'Old credit', type: 'Credit card' },
+      ],
+      creditCards: [
+        { id: 'same', nickname: 'Everyday' },
+        { id: 'second', nickname: 'Rewards' },
+        { id: 'foreign', nickname: 'Travel', currency: 'USD' },
+      ],
+    });
+    expect(screen.queryByRole('combobox', { name: 'Pay with' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('radio')).toHaveLength(7);
+    expect(screen.queryByRole('radio', { name: /Closed/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Old credit.*Credit/i })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /Travel.*Credit.*USD/i })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /Salary.*Debit/i })).toBeEnabled();
+    expect(screen.getByRole('radio', { name: /Pocket money.*Debit/i })).toBeEnabled();
+    expect(screen.getByRole('radio', { name: /Rewards.*Credit/i })).toBeEnabled();
+    const debit = screen.getByRole('radio', { name: /Everyday.*Debit/i });
+    const credit = screen.getByRole('radio', { name: /Everyday.*Credit/i });
+    expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument();
+    for (const choice of [credit, debit, debit]) {
+      fireEvent.click(choice);
+      expect(screen.getAllByRole('radio', { checked: true })).toEqual([choice]);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Clear payment selection' }));
+    expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument();
   });
 
   it('disables the save button and prevents duplicate expense writes while saving', async () => {
@@ -107,6 +143,15 @@ describe('today expense form', () => {
 
     await waitFor(() => expect(onAddCategory).toHaveBeenCalledWith('Books'));
     expect(screen.getByLabelText('Category')).toHaveValue('custom-id');
+  });
+
+  it('opens category management from the bottom of the category dropdown', () => {
+    const onManageCategories = vi.fn();
+    renderExpenseForm({ onManageCategories });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: '__manage_categories__' } });
+
+    expect(onManageCategories).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText('Category')).toHaveValue('');
   });
 
   it('saves an emoji when adding a custom category inline', async () => {
@@ -315,6 +360,44 @@ describe('today expense form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add expense' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
     expect(onSave.mock.calls[0][0].participants).toContainEqual({ personId: 'new-person' });
+  });
+
+  it('prevents duplicate people and selections when the add action is repeated', async () => {
+    let resolveAddPerson;
+    const onAddPerson = vi.fn(() => new Promise((resolve) => {
+      resolveAddPerson = resolve;
+    }));
+    const onSave = renderExpenseForm({ onAddPerson });
+    openSplitDialog();
+    searchForPerson('Taylor');
+    const addButton = screen.getByRole('button', { name: 'Add “Taylor”' });
+    fireEvent.click(addButton);
+    fireEvent.click(addButton);
+
+    expect(onAddPerson).toHaveBeenCalledOnce();
+    expect(addButton).toBeDisabled();
+    resolveAddPerson('new-person');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Add “Taylor”' })).not.toBeInTheDocument());
+
+    searchForPerson('Taylor');
+    const taylorChoices = screen.getAllByRole('checkbox', { name: 'Include Taylor in split' });
+    expect(taylorChoices).toHaveLength(1);
+    expect(taylorChoices[0]).toBeChecked();
+    fireEvent.click(taylorChoices[0]);
+    expect(screen.getByRole('checkbox', { name: 'Include Taylor in split' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include Taylor in split' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.change(screen.getByLabelText('Amount (INR)'), { target: { value: '8' } });
+    fireEvent.change(screen.getByLabelText(/Note/), { target: { value: 'Snack' } });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'food-dining' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add expense' }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0][0].participants).toEqual([
+      { personId: 'me' },
+      { personId: 'new-person' },
+    ]);
   });
 
   it('deduplicates people with the same name in split dialog search results', async () => {
